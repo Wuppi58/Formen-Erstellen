@@ -10,10 +10,17 @@ import { getSkadisGrid, getSkadisPlan, hasSkadisFeatureConflict } from "./skadis
 import { getInsertSpec, getSkadisBoardOffset } from "./skadis-inserts.js";
 import { getBoxEdges, getInnerBottomWallEdges, getRoundedCellOutline, getVerticalEdges, matchesBoxEdge, matchesInnerBottomWallEdge, polygonArea, roundedCutFits, verticalRoundingFits } from "./box-edges.js";
 import { GRIDFINITY_FOOT_HEIGHT, GRIDFINITY_STACKING_LIP_HEIGHT, getGridfinityLayout, gridfinityBoxDimensions, gridfinityCount, gridfinityFootProfile, gridfinityPlateOffset, gridfinitySocketProfile, gridfinityStackingLipProfile, snapGridfinityDimension } from "./gridfinity.js";
-import { getGridfinityLabelLayout, getGridfinityWallFrame } from "./gridfinity-label.js";
+import { getGridfinityLabelLayout, getGridfinityScoopCornerPaths, getGridfinityWallFrame } from "./gridfinity-label.js";
+import { setupKeychainGenerator } from "./keychain-generator.js";
 
 const bodyShape = document.querySelector("#body-shape");
 const bodyFields = document.querySelector("#body-fields");
+const boxEditor = document.querySelector("#box-editor");
+const keychainEditor = document.querySelector("#keychain-editor");
+const boxModeButton = document.querySelector("#mode-box");
+const keychainModeButton = document.querySelector("#mode-keychain");
+const pageTitle = document.querySelector("#page-title");
+const pageCopy = document.querySelector("#page-copy");
 const featureList = document.querySelector("#feature-list");
 const featureCount = document.querySelector("#feature-count");
 const radiusInput = document.querySelector("#fillet-radius");
@@ -80,6 +87,7 @@ const gridfinityEnabled = document.querySelector("#gridfinity-enabled");
 const gridfinitySettings = document.querySelector("#gridfinity-settings");
 const gridfinityGripLabel = document.querySelector("#gridfinity-grip-label");
 const gridfinityLabelSettings = document.querySelector("#gridfinity-label-settings");
+const gridfinityGripWallSelect = document.querySelector("#gridfinity-grip-wall");
 const gridfinityLabelWallHint = document.querySelector("#gridfinity-label-wall");
 const gridfinityLabelText = document.querySelector("#gridfinity-label-text");
 const gridfinityLabelMode = document.querySelector("#gridfinity-label-mode");
@@ -130,6 +138,8 @@ let pendingInnerBottomWall = "";
 let selectedCell;
 let cellInputErrors = {};
 let dividerState = { countX: 1, countY: 1, fractionsX: [], fractionsY: [], heights: {} };
+let activeGeneratorMode = "box";
+let keychainGenerator;
 const selectedEdges = new Set([...getBoxEdges(initialBody).map((edge) => edge.id), "ring-bottom", "ring-top"]);
 const selectedInnerBottomWalls = new Set();
 
@@ -151,6 +161,7 @@ function setStatus(message, kind = "") {
 }
 
 function refreshGridfinityLabelWallHint() {
+  gridfinityGripWallSelect.value = gridfinityGripWall;
   gridfinityLabelWallHint.textContent = `Ausgewählte Wand: ${gridfinityWallNames[gridfinityGripWall]}`;
 }
 
@@ -1540,30 +1551,63 @@ function rectangleWire(x, y, z, width, height) {
   ]);
 }
 
-function gridfinityScoopTool(body, layout, radius, verticalEdges) {
+function gridfinityScoopTool(body, layout, radius, verticalEdges, wallId) {
   const { scoop, wall, topZ } = layout;
-  const outerSkin = Math.max(0.05, Math.min(body.wall * 0.65, body.wall - 0.05));
-  const edgeCoord = wall.outerCoord + wall.inwardSign * outerSkin;
+  const wallSkin = scoop.wallSkin;
+  const edgeCoord = wall.outerCoord + wall.inwardSign * wallSkin;
   const scoopCoord = wall.innerCoord + wall.inwardSign * (scoop.depth + 0.02);
   const minCoord = Math.min(edgeCoord, scoopCoord);
   const maxCoord = Math.max(edgeCoord, scoopCoord);
   const minZ = topZ - scoop.depth;
   const start = -scoop.width / 2 - 0.02;
-  const cutter = wall.axis === "x"
+  let cutter = wall.axis === "x"
     ? cylinderShape(start, wall.innerCoord, topZ, scoop.radius, scoop.width + 0.04, [1, 0, 0])
     : cylinderShape(wall.innerCoord, start, topZ, scoop.radius, scoop.width + 0.04, [0, 1, 0]);
-  const clip = wall.axis === "x"
-    ? boxShape(0, (minCoord + maxCoord) / 2, minZ, scoop.width + 0.04, maxCoord - minCoord, scoop.depth + 0.04)
-    : boxShape((minCoord + maxCoord) / 2, 0, minZ, maxCoord - minCoord, scoop.width + 0.04, scoop.depth + 0.04);
+  let clip;
   let safeEnvelope;
   let safeClip;
   try {
+    // Continue the scoop around rounded corners to the adjoining wall tangencies.
+    const cornerPaths = getGridfinityScoopCornerPaths(body, wallId, radius, verticalEdges, wallSkin);
+    for (const path of cornerPaths) {
+      const segments = 3;
+      for (let index = 0; index < segments; index += 1) {
+        const angleStart = path.start + (path.end - path.start) * index / segments;
+        const angleEnd = path.start + (path.end - path.start) * (index + 1) / segments;
+        const xStart = path.x + path.radius * Math.cos(angleStart);
+        const yStart = path.y + path.radius * Math.sin(angleStart);
+        const xEnd = path.x + path.radius * Math.cos(angleEnd);
+        const yEnd = path.y + path.radius * Math.sin(angleEnd);
+        const length = Math.hypot(xEnd - xStart, yEnd - yStart);
+        if (length <= 1e-8) continue;
+        const direction = [(xEnd - xStart) / length, (yEnd - yStart) / length, 0];
+        const overlap = 0.02;
+        const cornerCutter = cylinderShape(
+          xStart - direction[0] * overlap,
+          yStart - direction[1] * overlap,
+          topZ,
+          scoop.radius,
+          length + 2 * overlap,
+          direction
+        );
+        try {
+          const united = booleanOperation(cutter, cornerCutter, "fuse");
+          cutter.delete();
+          cutter = united;
+        } finally {
+          cornerCutter.delete();
+        }
+      }
+    }
+    clip = wall.axis === "x"
+      ? boxShape(0, (minCoord + maxCoord) / 2, minZ, scoop.width + 0.04, maxCoord - minCoord, scoop.depth + 0.04)
+      : boxShape((minCoord + maxCoord) / 2, 0, minZ, maxCoord - minCoord, scoop.width + 0.04, scoop.depth + 0.04);
     safeEnvelope = roundedBoxShape(
-      body.width - 2 * outerSkin,
-      body.depth - 2 * outerSkin,
+      body.width - 2 * wallSkin,
+      body.depth - 2 * wallSkin,
       scoop.depth + 0.04,
       minZ,
-      Math.max(0, radius - outerSkin),
+      Math.max(0, radius - wallSkin),
       verticalEdges
     );
     safeClip = booleanOperation(clip, safeEnvelope, "common");
@@ -1571,7 +1615,7 @@ function gridfinityScoopTool(body, layout, radius, verticalEdges) {
   } finally {
     if (safeClip) safeClip.delete();
     if (safeEnvelope) safeEnvelope.delete();
-    clip.delete();
+    if (clip) clip.delete();
     cutter.delete();
   }
 }
@@ -1582,7 +1626,7 @@ function gridfinityLabelSupportTool(layout) {
   const point = (longCoord, normalCoord, z) => wall.axis === "x"
     ? [longCoord, normalCoord, z]
     : [normalCoord, longCoord, z];
-  const wallEdge = wall.innerCoord - wall.inwardSign * 0.2;
+  const wallEdge = layout.supportWallCoord;
   const extrusion = wall.axis === "x" ? [panel.width + 0.04, 0, 0] : [0, panel.width + 0.04, 0];
   return polygonPrism([
     point(x, wallEdge, topZ - panel.height),
@@ -2099,13 +2143,24 @@ function buildModel(parameters) {
         }
       }
       if (gridfinityEnabled.checked && gridfinityGripLabel.checked) {
+        const gridfinityLayout = readGridfinityLayout(body);
+        // Add the lip first so the scoop cut cannot be filled back in by it.
+        const withStackingLip = addGridfinityStackingLip(
+          shape,
+          body,
+          parameters.radius,
+          verticalEdges,
+          gridfinityLayout
+        );
+        shape.delete();
+        shape = withStackingLip;
         const labelLayout = getGridfinityLabelLayout(
           body,
           gridfinityLabelText.value,
           parameters.radius,
           gridfinityGripWall
         );
-        const scoop = gridfinityScoopTool(body, labelLayout, parameters.radius, verticalEdges);
+        const scoop = gridfinityScoopTool(body, labelLayout, parameters.radius, verticalEdges, gridfinityGripWall);
         try {
           const next = booleanOperation(shape, scoop, "cut");
           shape.delete();
@@ -2145,17 +2200,6 @@ function buildModel(parameters) {
         const withFeet = addGridfinityFeet(shape, gridfinityLayout);
         shape.delete();
         shape = withFeet;
-        if (gridfinityGripLabel.checked) {
-          const withStackingLip = addGridfinityStackingLip(
-            shape,
-            body,
-            parameters.radius,
-            getVerticalEdges(activeEdges(body)),
-            gridfinityLayout
-          );
-          shape.delete();
-          shape = withStackingLip;
-        }
       }
       for (const cut of containerCuts) {
         const cutter = makeContainerCut(body, cut);
@@ -2345,6 +2389,51 @@ function frameModel(model, preserveView = false) {
   lastCameraPosition.copy(camera.position);
 }
 
+function disposeSceneObject(object) {
+  if (!object) return;
+  scene.remove(object);
+  object.traverse((child) => {
+    if (!child.isMesh) return;
+    child.geometry.dispose();
+    const materials = Array.isArray(child.material) ? child.material : [child.material];
+    materials.forEach((material) => material.dispose());
+  });
+}
+
+function clearPreviewOverlays() {
+  [skadisOverlay, cellOverlay, dividerHandleOverlay, edgeOverlay, gridfinityOverlay].forEach(disposeSceneObject);
+  skadisOverlay = undefined;
+  cellOverlay = undefined;
+  dividerHandleOverlay = undefined;
+  edgeOverlay = undefined;
+  gridfinityOverlay = undefined;
+  dividerDrag = undefined;
+  dividerEditorState = undefined;
+  skadisDrag = undefined;
+  gridfinityDrag = undefined;
+  selectedCell = undefined;
+  dividerHeightEditor.hidden = true;
+  if (controls) controls.enabled = true;
+}
+
+function showThreeObject(object) {
+  modelVersion += 1;
+  if (currentModelUrl) {
+    URL.revokeObjectURL(currentModelUrl);
+    currentModelUrl = undefined;
+  }
+  clearPreviewOverlays();
+  if (modelRoot) disposeSceneObject(modelRoot);
+  modelRoot = object;
+  scene.add(modelRoot);
+  frameModel(modelRoot);
+  placeholder.hidden = true;
+  exportButton.disabled = true;
+  exportLidButton.disabled = true;
+  exportSkadisHookButton.disabled = true;
+  exportGridfinityButton.disabled = true;
+}
+
 function showModel(shape) {
   const version = ++modelVersion;
   const url = shapeToGlbUrl(shape);
@@ -2407,6 +2496,10 @@ function showModel(shape) {
 }
 
 function updateModel() {
+  if (activeGeneratorMode === "keychain") {
+    if (keychainGenerator) void keychainGenerator.update();
+    return;
+  }
   const body = readBody();
   const parameters = {
     body,
@@ -2481,6 +2574,10 @@ function updateModel() {
 }
 
 function scheduleUpdate() {
+  if (activeGeneratorMode === "keychain") {
+    if (keychainGenerator) keychainGenerator.scheduleUpdate();
+    return;
+  }
   renderSkadisPicker();
   modelVersion += 1;
   exportButton.disabled = true;
@@ -2609,6 +2706,38 @@ function resetCamera(topView = false) {
   }
   camera.lookAt(controls.target);
   controls.update();
+}
+
+function switchGeneratorMode(mode) {
+  const keychainMode = mode === "keychain";
+  activeGeneratorMode = keychainMode ? "keychain" : "box";
+  boxModeButton.classList.toggle("is-active", !keychainMode);
+  keychainModeButton.classList.toggle("is-active", keychainMode);
+  boxModeButton.setAttribute("aria-pressed", String(!keychainMode));
+  keychainModeButton.setAttribute("aria-pressed", String(keychainMode));
+  pageTitle.textContent = keychainMode ? "Dein Schlüsselanhänger." : "Deine Box. Dein Maß.";
+  pageCopy.textContent = keychainMode
+    ? "Kombiniere Formen, Schrift und SVG-Grafiken zu einem mehrfarbigen 3D-Modell."
+    : "Gestalte Boxen und Behälter nach Maß und sieh dein Modell direkt in 3D.";
+  boxEditor.hidden = keychainMode;
+  keychainEditor.hidden = !keychainMode;
+  modelVersion += 1;
+  clearTimeout(rebuildTimer);
+  if (keychainMode) {
+    exportButton.disabled = true;
+    exportLidButton.disabled = true;
+    exportSkadisHookButton.disabled = true;
+    exportGridfinityButton.disabled = true;
+    clearPreviewOverlays();
+    keychainGenerator.scheduleUpdate();
+  } else {
+    keychainGenerator.cancel();
+    if (oc) {
+      updateModel();
+    } else {
+      setStatus("Der lokale CAD-Kern wird geladen …");
+    }
+  }
 }
 
 function showSkadisBack() {
@@ -2753,6 +2882,12 @@ gridfinityEnabled.addEventListener("change", () => {
 gridfinityGripLabel.addEventListener("change", () => {
   gridfinityLabelSettings.hidden = !gridfinityGripLabel.checked;
   refreshGridfinityLabelWallHint();
+  scheduleUpdate();
+});
+gridfinityGripWallSelect.addEventListener("change", () => {
+  gridfinityGripWall = gridfinityGripWallSelect.value;
+  refreshGridfinityLabelWallHint();
+  setStatus(`Wand ${gridfinityWallNames[gridfinityGripWall]} ausgewählt. Mulde und Beschriftungsfläche werden angepasst.`);
   scheduleUpdate();
 });
 gridfinityLabelText.addEventListener("input", scheduleUpdate);
@@ -3199,6 +3334,13 @@ renderBodyFields();
 renderEdgeList();
 renderFeatures();
 setupViewport();
+keychainGenerator = setupKeychainGenerator({
+  setModel: showThreeObject,
+  setStatus,
+  setInfo: (text) => { modelInfo.textContent = text; }
+});
+boxModeButton.addEventListener("click", () => switchGeneratorMode("box"));
+keychainModeButton.addEventListener("click", () => switchGeneratorMode("keychain"));
 initializeOpenCascade().then((instance) => {
   oc = instance;
   setStatus("CAD-Kern bereit. Modell wird berechnet …");

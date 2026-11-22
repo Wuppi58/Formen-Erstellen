@@ -25,14 +25,19 @@
       <section class="intro">
         <div>
           <p class="eyebrow">3D-Werkstatt · Maße in Millimetern</p>
-          <h1>Deine Box. Dein Maß.</h1>
-          <p class="intro-copy">Gestalte Boxen und Behälter nach Maß und sieh dein Modell direkt in 3D.</p>
+          <h1 id="page-title">Deine Box. Dein Maß.</h1>
+          <p class="intro-copy" id="page-copy">Gestalte Boxen und Behälter nach Maß und sieh dein Modell direkt in 3D.</p>
         </div>
         <div class="intro-note"><span class="note-icon">i</span><span>Die Vorschau ist ein technischer Entwurf – vor dem Druck bitte im Slicer prüfen.</span></div>
       </section>
 
       <section class="workspace" aria-label="3D-Modell erstellen">
         <aside class="editor-column">
+          <nav class="mode-switch" aria-label="Generator auswählen">
+            <button type="button" class="mode-button is-active" id="mode-box" aria-pressed="true">Boxen</button>
+            <button type="button" class="mode-button" id="mode-keychain" aria-pressed="false">Schlüsselanhänger</button>
+          </nav>
+          <div id="box-editor" class="editor-stack">
           <section class="panel editor-card">
             <div class="panel-heading">
               <div>
@@ -163,6 +168,15 @@
               <label class="field-label"><input id="gridfinity-grip-label" type="checkbox"> Griffmulde und Beschriftungsfläche</label>
               <div id="gridfinity-label-settings" hidden>
                 <label class="field-group">
+                  <span class="field-label">Ganze Wand für die Griffmulde</span>
+                  <select class="select-control" id="gridfinity-grip-wall">
+                    <option value="front">Vorne (−Y)</option>
+                    <option value="back">Hinten (+Y)</option>
+                    <option value="left">Links (−X)</option>
+                    <option value="right">Rechts (+X)</option>
+                  </select>
+                </label>
+                <label class="field-group">
                   <span class="field-label">Drucktext (optional; leer = Fläche für Etikett)</span>
                   <input class="field-input" id="gridfinity-label-text" type="text" maxlength="12" placeholder="z. B. M3">
                 </label>
@@ -173,7 +187,7 @@
                     <option value="engraved">Vertieft</option>
                   </select>
                 </label>
-                <p class="field-hint">Klicke in der 3D-Vorschau die gewünschte Außenwand an. Mulde und Beschriftungsfläche reichen bis an die angrenzenden Seitenwände; diese bleiben geschlossen. Dazu kommt ein 3,8 mm hoher formschlüssiger Stapelrand für die Gridfinity-Füße.</p>
+                <p class="field-hint">Wähle hier die ganze Wand oder klicke sie in der 3D-Vorschau an. Die verstärkte Außenhaut bleibt stehen (bei 2 mm Wandstärke 1,6 mm); die schräge Beschriftungsstütze greift 0,5 mm in diese Haut ein. Die Mulde reicht bis an die angrenzenden Seitenwände, die geschlossen bleiben. Der 3,8 mm hohe Stapelrand bleibt erhalten.</p>
                 <p class="field-hint" id="gridfinity-label-wall" aria-live="polite">Ausgewählte Wand: Vorne</p>
                 <p class="field-hint">Leer lassen für ein Etikett; Drucktext unterstützt A–Z, 0–9 und + - . /.</p>
               </div>
@@ -277,6 +291,109 @@
             <p class="field-hint" id="skadis-export-hint"></p>
           </div>
           <p class="export-hint">Das Modell wird lokal berechnet und als STL gespeichert.</p>
+          </div>
+          <div id="keychain-editor" class="editor-stack" hidden>
+            <section class="panel editor-card">
+              <div class="panel-heading">
+                <div><h2>Grundform & Öse</h2><p>Gestalte einen mehrfarbigen Schlüsselanhänger.</p></div>
+                <span class="step">01</span>
+              </div>
+              <label class="field-label" for="keychain-shape">Grundform</label>
+              <select class="select-control" id="keychain-shape">
+                <option value="roundedRect">Abgerundetes Rechteck</option>
+                <option value="circle">Kreis</option>
+                <option value="capsule">Kapsel</option>
+                <option value="hexagon">Sechseck</option>
+                <option value="customSvg">SVG-Umriss</option>
+              </select>
+              <div class="field-grid">
+                <label class="field-group"><span class="field-label">Breite (mm)</span><input class="field-input" id="keychain-width" type="number" min="15" max="120" step="0.5" value="55"></label>
+                <label class="field-group"><span class="field-label">Höhe (mm)</span><input class="field-input" id="keychain-height" type="number" min="15" max="120" step="0.5" value="30"></label>
+                <label class="field-group"><span class="field-label">Dicke (mm)</span><input class="field-input" id="keychain-thickness" type="number" min="1" max="10" step="0.2" value="3"></label>
+                <label class="field-group"><span class="field-label">Ösendurchmesser (mm)</span><input class="field-input" id="keychain-hole" type="number" min="2" max="12" step="0.2" value="5"></label>
+                <label class="field-group"><span class="field-label">Öse X ab Mitte (mm)</span><input class="field-input" id="keychain-hole-x" type="number" min="-60" max="60" step="0.5" value="0"></label>
+                <label class="field-group"><span class="field-label">Öse Y ab Mitte (mm)</span><input class="field-input" id="keychain-hole-y" type="number" min="-60" max="60" step="0.5" value="10"></label>
+              </div>
+              <label class="field-group">
+                <span class="field-label">Grundfarbe</span>
+                <input class="color-input" id="keychain-base-color" type="color" value="#78b89a">
+              </label>
+            </section>
+
+            <section class="panel editor-card">
+              <div class="panel-heading">
+                <div><h2>Text</h2><p>Vektorschrift wird als eigener Farbteil aufgebaut.</p></div>
+                <span class="step">02</span>
+              </div>
+              <label class="field-label" for="keychain-text">Beschriftung</label>
+              <input class="field-input" id="keychain-text" type="text" maxlength="24" value="NAME">
+              <div class="field-grid">
+                <label class="field-group"><span class="field-label">Schriftart</span>
+                  <select class="select-control" id="keychain-font">
+                    <optgroup label="Serifenlos">
+                      <option value="helvetiker">Helvetiker</option>
+                      <option value="helvetikerBold">Helvetiker Fett</option>
+                      <option value="droidSans">Droid Sans (Arial-Stil)</option>
+                      <option value="mplusRounded">M PLUS Rounded (abgerundet)</option>
+                    </optgroup>
+                    <optgroup label="Serifenschriften">
+                      <option value="gentilis">Gentilis Serif</option>
+                      <option value="droidSerif">Droid Serif (Times-Stil)</option>
+                    </optgroup>
+                    <optgroup label="Weitere">
+                      <option value="optimer">Optimer</option>
+                      <option value="droidMono">Droid Sans Mono (Courier-Stil)</option>
+                    </optgroup>
+                    <optgroup label="Eigene Schriftart">
+                      <option value="custom">Windows-Schriftdatei laden …</option>
+                    </optgroup>
+                  </select>
+                </label>
+                <label class="field-group"><span class="field-label">Schriftgröße (mm)</span><input class="field-input" id="keychain-text-size" type="number" min="2" max="25" step="0.5" value="8"></label>
+                <label class="field-group"><span class="field-label">Text X ab Mitte (mm)</span><input class="field-input" id="keychain-text-x" type="number" min="-60" max="60" step="0.5" value="0"></label>
+                <label class="field-group"><span class="field-label">Text Y ab Mitte (mm)</span><input class="field-input" id="keychain-text-y" type="number" min="-60" max="60" step="0.5" value="0"></label>
+              </div>
+              <label class="field-group" id="keychain-font-file-group" hidden>
+                <span class="field-label">Eigene Schriftdatei (TTF/OTF)</span>
+                <input class="field-input file-input" id="keychain-font-file" type="file" accept=".ttf,.otf,font/ttf,font/otf">
+              </label>
+              <p class="field-hint">Für weitere installierte Windows-Schriften: „Windows-Schriftdatei laden …“ wählen und die TTF-/OTF-Datei aus C:\Windows\Fonts auswählen. Die Datei bleibt lokal.</p>
+              <label class="field-group">
+                <span class="field-label">Textfarbe</span>
+                <input class="color-input" id="keychain-text-color" type="color" value="#235c49">
+              </label>
+            </section>
+
+            <section class="panel editor-card">
+              <div class="panel-heading">
+                <div><h2>SVG-Grafik</h2><p>Eine lokale SVG-Datei als Umriss oder Farbrelief.</p></div>
+                <span class="step">03</span>
+              </div>
+              <label class="field-label" for="keychain-svg-file">SVG-Datei</label>
+              <input class="field-input file-input" id="keychain-svg-file" type="file" accept=".svg,image/svg+xml">
+              <div class="field-grid">
+                <label class="field-group"><span class="field-label">Verwendung</span>
+                  <select class="select-control" id="keychain-svg-mode">
+                    <option value="graphic">Farbrelief auf der Form</option>
+                    <option value="silhouette">SVG als Grundform</option>
+                  </select>
+                </label>
+                <label class="field-group"><span class="field-label">Grafikbreite (mm)</span><input class="field-input" id="keychain-svg-width" type="number" min="5" max="120" step="0.5" value="22"></label>
+                <label class="field-group"><span class="field-label">Grafik X ab Mitte (mm)</span><input class="field-input" id="keychain-svg-x" type="number" min="-60" max="60" step="0.5" value="0"></label>
+                <label class="field-group"><span class="field-label">Grafik Y ab Mitte (mm)</span><input class="field-input" id="keychain-svg-y" type="number" min="-60" max="60" step="0.5" value="0"></label>
+              </div>
+              <label class="field-group">
+                <span class="field-label">Grafikfarbe</span>
+                <input class="color-input" id="keychain-svg-color" type="color" value="#e2a04a">
+              </label>
+              <p class="field-hint">Unterstützt geschlossene, gefüllte SVG-Pfade und einfache Formen. Filter, Bilder und offene Linien werden nicht übernommen.</p>
+            </section>
+
+            <section class="panel editor-card">
+              <button class="export-button" id="export-keychain-3mf" type="button" disabled>Mehrfarbiges 3MF herunterladen</button>
+              <p class="export-hint">Die Farben werden als getrennte 3MF-Bauteile gespeichert. Farbzuweisung im Slicer prüfen.</p>
+            </section>
+          </div>
         </aside>
 
         <section class="panel viewport-panel" aria-label="3D-Vorschau">

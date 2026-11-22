@@ -84,6 +84,35 @@ export function getGridfinityWallFrame(body, wall) {
   return { ...frame, innerCoord: frame.outerCoord + frame.inwardSign * body.wall };
 }
 
+export function getGridfinityScoopCornerPaths(body, wall, radius, verticalEdges, wallOffset) {
+  const outerRadius = Number.isFinite(radius) ? Math.max(0, radius) : 0;
+  const paths = {
+    front: [
+      { edge: "vertical-front-left", x: -body.width / 2 + outerRadius, y: -body.depth / 2 + outerRadius, start: -Math.PI / 2, end: -Math.PI },
+      { edge: "vertical-front-right", x: body.width / 2 - outerRadius, y: -body.depth / 2 + outerRadius, start: -Math.PI / 2, end: 0 }
+    ],
+    back: [
+      { edge: "vertical-back-left", x: -body.width / 2 + outerRadius, y: body.depth / 2 - outerRadius, start: Math.PI / 2, end: Math.PI },
+      { edge: "vertical-back-right", x: body.width / 2 - outerRadius, y: body.depth / 2 - outerRadius, start: Math.PI / 2, end: 0 }
+    ],
+    left: [
+      { edge: "vertical-front-left", x: -body.width / 2 + outerRadius, y: -body.depth / 2 + outerRadius, start: Math.PI, end: 3 * Math.PI / 2 },
+      { edge: "vertical-back-left", x: -body.width / 2 + outerRadius, y: body.depth / 2 - outerRadius, start: Math.PI, end: Math.PI / 2 }
+    ],
+    right: [
+      { edge: "vertical-front-right", x: body.width / 2 - outerRadius, y: -body.depth / 2 + outerRadius, start: 0, end: -Math.PI / 2 },
+      { edge: "vertical-back-right", x: body.width / 2 - outerRadius, y: body.depth / 2 - outerRadius, start: 0, end: Math.PI / 2 }
+    ]
+  };
+  const wallPaths = paths[wall];
+  if (!wallPaths) throw new Error("Bitte eine gültige Boxwand für Griffmulde und Beschriftung auswählen.");
+  const radiusOnPath = Math.max(0, outerRadius - wallOffset);
+  if (radiusOnPath === 0) return [];
+  return wallPaths
+    .filter(({ edge }) => verticalEdges.includes(edge))
+    .map(({ edge, x, y, start, end }) => ({ edge, x, y, radius: radiusOnPath, start, end }));
+}
+
 export function getGridfinityLabelLayout(body, text = "", radius = 0, wall = "front") {
   if (body.shape !== "container") {
     throw new Error("Griffmulde und Beschriftung sind nur für rechteckige Gridfinity-Boxen verfügbar.");
@@ -98,6 +127,10 @@ export function getGridfinityLabelLayout(body, text = "", radius = 0, wall = "fr
   }
   const scoopDepth = Math.min(12, (scoopWidth - 3) / 2);
   const scoopRadius = scoopDepth;
+  const scoopWallSkin = Math.max(0.05, Math.min(body.wall * 0.8, body.wall - 0.3));
+  const supportWallOverlap = Math.min(0.5, scoopWallSkin);
+  const supportWallCoord = wallFrame.outerCoord
+    + wallFrame.inwardSign * (scoopWallSkin - supportWallOverlap);
   const panelHeight = 13;
   const panelDepth = Math.min(0.6, body.wall * 0.3);
   const panelBottom = body.height - panelHeight;
@@ -131,10 +164,12 @@ export function getGridfinityLabelLayout(body, text = "", radius = 0, wall = "fr
   return {
     wall: wallFrame,
     topZ: body.height,
+    supportWallCoord,
     scoop: {
       width: scoopWidth,
       depth: scoopDepth,
       radius: scoopRadius,
+      wallSkin: scoopWallSkin,
       bottomZ: body.height - scoopDepth
     },
     panel: {
